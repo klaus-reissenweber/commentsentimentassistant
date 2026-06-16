@@ -1,0 +1,647 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Signal — comment sentiment finder</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Inter:wght@400;500;600&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#15110E; --panel:#1E1A16; --panel-2:#231E19;
+    --line:rgba(255,247,240,.09); --line-strong:rgba(255,247,240,.16);
+    --ink:#F4EDE6; --muted:#A6988B; --muted-2:#7C7167;
+    --ember:#FF5A36; --ember-2:#FF8A4B; --gold:#F2B441; --cool:#79B6A6; --bad:#C9594B;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    background:
+      radial-gradient(1200px 600px at 78% -8%, rgba(255,90,54,.10), transparent 60%),
+      radial-gradient(900px 500px at 8% 110%, rgba(121,182,166,.06), transparent 55%),
+      var(--bg);
+    color:var(--ink); font-family:Inter,system-ui,sans-serif; min-height:100vh;
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:1060px;margin:0 auto;padding:28px 22px 80px}
+
+  /* ---------- masthead ---------- */
+  .mast{display:flex;align-items:flex-end;justify-content:space-between;gap:18px;flex-wrap:wrap;margin-bottom:26px}
+  .brand{display:flex;align-items:center;gap:13px}
+  .spark{width:30px;height:30px;flex:none;position:relative}
+  .spark::before,.spark::after{content:"";position:absolute;inset:0;border-radius:50%}
+  .spark::before{background:radial-gradient(circle at 50% 50%, var(--ember-2), var(--ember) 55%, transparent 72%);filter:blur(.3px)}
+  .spark::after{background:radial-gradient(circle at 50% 50%, #fff6, transparent 45%);mix-blend-mode:screen}
+  .brand h1{font-family:'Bricolage Grotesque',sans-serif;font-weight:800;font-size:20px;letter-spacing:-.02em;margin:0;line-height:1.05}
+  .brand .sub{font-size:12.5px;color:var(--muted);margin-top:4px;letter-spacing:.01em}
+  .mast .right{display:flex;align-items:center;gap:10px}
+
+  .btn{font-family:Inter;font-size:13px;font-weight:600;color:var(--ink);background:var(--panel);
+    border:1px solid var(--line-strong);border-radius:10px;padding:9px 14px;cursor:pointer;transition:.16s;white-space:nowrap}
+  .btn:hover{border-color:var(--ember);background:var(--panel-2)}
+  .btn.ghost{background:transparent}
+  .btn.accent{background:linear-gradient(180deg,var(--ember-2),var(--ember));border-color:transparent;color:#2a0e06}
+  .btn.accent:hover{filter:brightness(1.06)}
+  .btn:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--ember);outline-offset:2px}
+
+  /* ---------- dropzone (empty state) ---------- */
+  .drop{margin-top:6px;border:1.5px dashed var(--line-strong);border-radius:18px;background:
+    linear-gradient(180deg, rgba(255,138,75,.04), transparent 40%) , var(--panel);
+    padding:54px 30px;text-align:center;transition:.18s;cursor:pointer}
+  .drop:hover,.drop.hot{border-color:var(--ember);background:var(--panel-2)}
+  .drop .ring{width:58px;height:58px;border-radius:50%;margin:0 auto 18px;display:grid;place-items:center;
+    background:radial-gradient(circle at 50% 40%, rgba(255,90,54,.22), rgba(255,90,54,.05));border:1px solid var(--line-strong)}
+  .drop .ring span{font-size:24px}
+  .drop h2{font-family:'Bricolage Grotesque';font-weight:700;font-size:21px;margin:0 0 6px;letter-spacing:-.01em}
+  .drop p{margin:0 auto;max-width:430px;color:var(--muted);font-size:13.5px;line-height:1.55}
+  .drop .pick{display:inline-block;margin-top:16px}
+  .hint{margin-top:18px;color:var(--muted-2);font-size:12px}
+  .err{color:var(--bad);font-size:13px;margin-top:14px;min-height:16px}
+
+  /* ---------- summary strip ---------- */
+  .strip{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--line);
+    border:1px solid var(--line);border-radius:14px;overflow:hidden;margin-bottom:18px}
+  .stat{background:var(--panel);padding:15px 16px}
+  .stat .k{font-family:'Space Mono',monospace;font-size:24px;font-weight:700;letter-spacing:-.02em}
+  .stat .l{font-size:11.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;margin-top:3px}
+  .stat .k.em{color:var(--ember-2)} .stat .k.go{color:var(--gold)}
+
+  /* ---------- hero / loudest ---------- */
+  .hero{position:relative;border:1px solid var(--line);border-radius:16px;padding:22px 24px;margin-bottom:22px;overflow:hidden;
+    background:linear-gradient(110deg, rgba(255,90,54,.14), rgba(242,180,65,.05) 55%, transparent), var(--panel)}
+  .hero .ey{font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--ember-2);font-weight:600;margin-bottom:10px;display:flex;align-items:center;gap:8px}
+  .hero .quote{font-family:'Bricolage Grotesque';font-weight:500;font-size:clamp(18px,2.6vw,25px);line-height:1.32;letter-spacing:-.01em;margin:0 0 12px}
+  .hero .meta{font-size:12.5px;color:var(--muted)}
+  .hero .meta b{color:var(--ink);font-weight:600}
+  .hero .score{position:absolute;top:20px;right:22px;font-family:'Space Mono';font-weight:700;font-size:30px;color:var(--gold)}
+
+  /* ---------- controls ---------- */
+  .controls{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:16px;
+    background:var(--panel);border:1px solid var(--line);border-radius:13px;padding:11px 13px}
+  .search{position:relative;flex:1 1 220px;min-width:170px}
+  .search input{width:100%;background:var(--panel-2);border:1px solid var(--line-strong);border-radius:9px;
+    color:var(--ink);font-family:Inter;font-size:13.5px;padding:9px 11px 9px 32px}
+  .search input::placeholder{color:var(--muted-2)}
+  .search svg{position:absolute;left:10px;top:50%;transform:translateY(-50%);opacity:.5}
+  select{background:var(--panel-2);border:1px solid var(--line-strong);border-radius:9px;color:var(--ink);
+    font-family:Inter;font-size:13px;padding:9px 11px;cursor:pointer;max-width:200px}
+  .slide{display:flex;align-items:center;gap:9px;font-size:12.5px;color:var(--muted);white-space:nowrap}
+  .slide input[type=range]{width:108px;accent-color:var(--ember)}
+  .slide b{font-family:'Space Mono';color:var(--ink);font-size:13px;min-width:26px;text-align:right}
+  .ctl{display:flex;align-items:center;gap:8px}
+  .ctl-l{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted-2);white-space:nowrap}
+  .infobtn{background:none;border:none;color:var(--ember-2);font-family:Inter;font-size:12.5px;font-weight:600;cursor:pointer;padding:0;white-space:nowrap}
+  .infobtn:hover{color:var(--ember)}
+  .infopanel{background:var(--panel);border:1px solid var(--line);border-left:2px solid var(--ember);border-radius:11px;padding:14px 18px;margin:0 0 14px}
+  .infopanel p{margin:0 0 9px;font-size:13px;line-height:1.55;color:var(--muted)}
+  .infopanel p:last-child{margin-bottom:0}
+  .infopanel b{color:var(--ink);font-weight:600}
+  .infopanel i{color:var(--ember-2);font-style:normal;font-weight:500}
+
+  /* ---------- posts labeling panel ---------- */
+  .btn.sm{padding:6px 11px;font-size:12px;border-radius:8px}
+  .postsPanel{background:var(--panel);border:1px solid var(--line);border-radius:15px;padding:18px 20px;margin-bottom:18px}
+  .pp-head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap;margin-bottom:14px}
+  .pp-title{font-family:'Bricolage Grotesque';font-weight:700;font-size:17px;letter-spacing:-.01em}
+  .pp-sub{font-size:12.5px;color:var(--muted);margin-top:4px;max-width:560px;line-height:1.5}
+  .pp-actions{display:flex;gap:8px;flex-wrap:wrap}
+  .pp-list{display:flex;flex-direction:column;gap:8px}
+  .pp-row{display:grid;grid-template-columns:26px 1fr auto auto;gap:12px;align-items:center}
+  .pp-row .pp-idx{font-family:'Space Mono';font-size:13px;color:var(--muted-2);text-align:right}
+  .pp-row input{width:100%;background:var(--panel-2);border:1px solid var(--line-strong);border-radius:9px;
+    color:var(--ink);font-family:Inter;font-size:13.5px;padding:9px 12px}
+  .pp-row input:focus{outline:2px solid var(--ember);outline-offset:1px}
+  .pp-row input.suggested{color:var(--muted)} /* dimmed until edited */
+  .pp-row .pp-n{font-family:'Space Mono';font-size:12px;color:var(--muted-2);white-space:nowrap}
+  .pp-row .pp-open{font-size:12px;color:var(--ember-2);text-decoration:none;white-space:nowrap}
+  .pp-row .pp-open:hover{color:var(--ember)}
+  @media(max-width:680px){
+    .pp-row{grid-template-columns:20px 1fr;gap:8px}
+    .pp-row .pp-n,.pp-row .pp-open{grid-column:2;justify-self:start;font-size:11.5px}
+  }
+  .tog{display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--muted);cursor:pointer;user-select:none;white-space:nowrap}
+  .tog input{accent-color:var(--ember);width:15px;height:15px}
+
+  .countline{font-size:12.5px;color:var(--muted);margin:0 2px 12px;display:flex;justify-content:space-between;align-items:center}
+
+  /* ---------- comment cards ---------- */
+  .stream{display:flex;flex-direction:column;gap:9px}
+  .card{display:grid;grid-template-columns:74px 1fr;gap:16px;background:var(--panel);border:1px solid var(--line);
+    border-radius:13px;padding:14px 16px;cursor:pointer;transition:border-color .15s, transform .06s}
+  .card:hover{border-color:var(--line-strong)}
+  .card:active{transform:scale(.997)}
+  .card:focus-visible{outline:2px solid var(--ember);outline-offset:2px}
+  .gauge{display:flex;flex-direction:column;align-items:center;gap:7px}
+  .gauge .n{font-family:'Space Mono';font-weight:700;font-size:21px;line-height:1}
+  .bar{width:7px;height:46px;border-radius:5px;background:rgba(255,255,255,.06);position:relative;overflow:hidden}
+  .bar i{position:absolute;left:0;right:0;bottom:0;border-radius:5px;
+    background:linear-gradient(180deg,var(--gold),var(--ember));box-shadow:0 0 10px rgba(255,90,54,.5)}
+  .body .txt{font-size:14.5px;line-height:1.5;word-break:break-word}
+  .body .mc{margin-top:9px;font-size:12px;color:var(--muted);display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+  .body .mc .u{color:var(--ink);font-weight:600}
+  .body .mc .dot{opacity:.4}
+  .tag{font-size:11px;color:var(--ember-2);border:1px solid var(--line-strong);border-radius:6px;padding:1px 7px}
+  .rtag{font-size:10.5px;color:var(--bad);border:1px solid rgba(201,89,75,.45);background:rgba(201,89,75,.08);border-radius:6px;padding:1px 7px;text-transform:capitalize}
+  .card.flag{border-color:rgba(201,89,75,.32);background:linear-gradient(180deg,rgba(201,89,75,.05),transparent)}
+  .card.flag .gauge .n{color:var(--bad) !important}
+  .card.flag .bar i{background:var(--bad);box-shadow:none}
+  .card.flag .txt{color:var(--muted)}
+  .copyhint{font-size:11px;color:var(--muted-2);opacity:0;transition:.15s}
+  .card:hover .copyhint{opacity:1}
+
+  .more{align-self:center;margin-top:16px}
+  .foot{margin-top:34px;padding-top:18px;border-top:1px solid var(--line);font-size:12px;color:var(--muted-2);line-height:1.6}
+  .foot b{color:var(--muted)}
+
+  .toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%) translateY(20px);background:var(--ink);color:#1a1411;
+    font-size:13px;font-weight:600;padding:10px 18px;border-radius:10px;opacity:0;pointer-events:none;transition:.22s}
+  .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+
+  .hidden{display:none !important}
+  @media(max-width:680px){
+    .strip{grid-template-columns:repeat(2,1fr)}
+    .card{grid-template-columns:58px 1fr;gap:12px;padding:13px}
+    .hero .score{position:static;display:inline-block;margin-bottom:8px}
+  }
+  @media(prefers-reduced-motion:reduce){*{transition:none !important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="mast">
+    <div class="brand">
+      <div class="spark"></div>
+      <div>
+        <h1>IG Comment Analysis Assistant</h1>
+        <div class="sub">Surface the love in a wall of comments</div>
+      </div>
+    </div>
+    <div class="right" id="topActions" hidden>
+      <button class="btn" id="labelBtn">Label posts</button>
+      <button class="btn ghost" id="exportBtn">Export positives ↓</button>
+      <button class="btn" id="newBtn">New file</button>
+    </div>
+  </div>
+
+  <!-- EMPTY STATE -->
+  <section id="empty">
+    <div class="drop" id="drop" tabindex="0" role="button" aria-label="Upload a CSV of comments">
+      <div class="ring"><span>✦</span></div>
+      <h2>Drop a comment export</h2>
+      <p>A CSV of comments — Apify Instagram/TikTok scrapes work out of the box, or any file with a text column. Every comment gets scored for positive sentiment, then ranked loudest-love first.</p>
+      <span class="btn accent pick">Choose a CSV</span>
+      <div class="hint">Everything runs in your browser. Nothing is uploaded anywhere.</div>
+      <div class="err" id="err"></div>
+    </div>
+  </section>
+
+  <!-- LOADED STATE -->
+  <section id="loaded" class="hidden">
+    <div class="strip" id="strip"></div>
+    <div class="hero" id="hero"></div>
+
+    <div class="postsPanel hidden" id="postsPanel">
+      <div class="pp-head">
+        <div>
+          <div class="pp-title">Name your posts</div>
+          <div class="pp-sub">Each label feeds the Post dropdown. Suggestions are guessed from the comments — edit them to whatever the post is actually about. Open ↗ to check a post. Labels are remembered on this device, and Save lets you reuse or share them.</div>
+        </div>
+        <div class="pp-actions">
+          <button class="btn ghost sm" id="saveLabels">Save labels ↓</button>
+          <button class="btn ghost sm" id="loadLabels">Load labels ↑</button>
+          <button class="btn sm" id="ppDone">Done</button>
+        </div>
+      </div>
+      <div class="pp-list" id="ppList"></div>
+    </div>
+
+    <div class="controls">
+      <div class="search">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+        <input id="q" type="text" placeholder="Search comments…" />
+      </div>
+      <label class="ctl"><span class="ctl-l">Sort by</span>
+        <select id="sortSel" title="Sort order">
+          <option value="pos">Most positive</option>
+          <option value="new">Newest</option>
+        </select>
+      </label>
+      <label class="ctl"><span class="ctl-l">Post</span>
+        <select id="postSel" title="Show comments from one post"></select>
+      </label>
+      <label class="tog"><input type="checkbox" id="textOnly"/> Quotable only</label>
+      <label class="tog"><input type="checkbox" id="showFlagged"/> Show flagged</label>
+    </div>
+
+    <div class="countline">
+      <span id="count"></span>
+      <button class="infobtn" id="infoBtn" aria-expanded="false">ⓘ How sorting &amp; filtering works</button>
+    </div>
+    <div class="infopanel hidden" id="infoPanel">
+      <p><b>Filtered out first.</b> Before anything is ranked, every comment is screened and removed if it looks <b>inappropriate</b> (slurs, sexual-violence, or explicit content — including disguised spellings like <i>fukk</i> or <i>azz</i>) or like <b>spam</b> (copypasta, the same comment mass-posted across accounts, promo/link drops, or giant repeated-emoji walls). Removed comments never appear here or in the export. Tick <b>Show flagged</b> to see exactly what was pulled and why.</p>
+      <p><b>Positivity score (0–100).</b> What's left gets a reading from a lexicon of words, fan/music slang, and emoji — with negation, emphasis (CAPS, !!!, looove), and diminishing returns so a wall of identical emoji can't dominate. Higher = warmer. Only comments scoring 60+ are shown here.</p>
+      <p><b>Post dropdown.</b> Jump to the comments on a single post. Labels start as an <i>inferred topic</i> (the most distinctive words from each post's comments, since a comment export has no caption to read) — hit <b>Label posts</b> up top to rename them to what each post is actually about. Your names are saved on this device and can be exported with <b>Save labels</b> to reuse or share.</p>
+      <p><b>Sort by.</b> <i>Most positive</i> ranks by score, loudest love first. <i>Newest</i> orders by comment date. <b>Quotable only</b> hides pure-emoji hype so you're left with usable testimonials.</p>
+    </div>
+    <div class="stream" id="stream"></div>
+    <button class="btn more hidden" id="moreBtn">Show more</button>
+
+    <div class="foot" id="foot"></div>
+  </section>
+</div>
+
+<input type="file" id="file" accept=".csv,text/csv" style="display:none" />
+<input type="file" id="labelsFile" accept=".csv,text/csv" style="display:none" />
+<div class="toast" id="toast">Copied</div>
+
+<script>
+/* =================== SENTIMENT ENGINE =================== */
+const EMOJI = {
+  "😍":4,"🥰":4,"😻":4,"❤":3,"🧡":3,"💛":3,"💚":2,"💙":2,"💜":2,"🤎":2,"🖤":1,"🤍":2,"🩵":2,"💕":3,"💞":3,"💓":3,"💗":3,"💖":4,"💘":3,"💝":3,
+  "🔥":3,"✨":2,"⭐":2,"🌟":3,"💯":3,"🙌":3,"👏":2,"👑":3,"🐐":4,"🏆":3,"🎉":2,"🥳":3,"🤩":4,"😎":2,"💪":2,"🙏":2,"👍":2,"💐":2,"🌹":2,"🌷":2,"🌸":1,"🌺":1,
+  "😂":2,"🤣":2,"😭":1,"💀":0.5,"😅":1,"🙂":1,"😊":3,"☺":2,"😀":2,"😁":2,"😄":2,"😃":2,"😘":3,"😗":2,"🤗":2,"😇":2,"👀":1,"😳":0.5,"🍑":0.4,"🍆":0.2,"💦":0.2,
+  "🤮":-4,"🤢":-3,"😡":-4,"🤬":-5,"👎":-3,"🙄":-2,"💔":-3,"😤":-2,"😠":-3,"😞":-2,"😢":-1,"😔":-2,"☹":-2,"🤡":-1,"💩":-3,"😒":-2,"🥺":1
+};
+const POS = {love:3,loved:3,loves:3,loving:3,beautiful:3,gorgeous:3,stunning:4,amazing:4,incredible:4,awesome:4,perfect:4,perfection:4,best:3,great:3,good:2,nice:2,cute:2,sweet:2,fabulous:3,fantastic:4,wonderful:4,excellent:4,brilliant:4,genius:4,masterpiece:4,iconic:4,legend:3,legendary:4,queen:3,king:3,goddess:4,goat:4,slay:4,slayed:4,slays:4,fire:3,banger:4,bop:3,vibe:3,vibes:3,obsessed:4,obsession:3,addicted:2,dope:3,sick:3,killing:3,killed:3,nailed:3,flawless:4,immaculate:4,elite:3,unreal:3,insane:3,heat:3,fave:3,favorite:3,favourite:3,talented:3,talent:3,skilled:3,proud:3,congrats:3,congratulations:3,blessed:3,blessing:2,grateful:2,thanks:2,happy:3,joy:3,excited:3,exciting:3,inspiring:3,inspired:3,inspiration:3,smooth:2,clean:2,fresh:3,classy:3,elegant:3,beauty:3,artistry:3,bars:2,jam:2,jams:2,banging:3,heavenly:4,angel:3,glow:2,glowing:3,radiant:3,blueprint:3,respect:3,support:2,supporting:2,deserve:2,deserved:3,enjoy:2,enjoyed:2,enjoying:2,gem:3,treasure:3,magic:3,magical:4,ethereal:3,divine:4,vibing:3,yummy:2,wow:3,cool:2,winner:3,winning:3,champ:3,champion:3,superb:4,sublime:4,sensational:4,phenomenal:4,outstanding:4,majestic:3,wholesome:3,adorable:3,precious:3,charming:3,delightful:3,lovely:3,fun:2,funny:2,hilarious:3,smart:2,clever:2,powerful:3};
+const NEG = {hate:-3,hated:-3,hates:-3,awful:-4,terrible:-4,horrible:-4,worst:-4,bad:-2,ugly:-3,disgusting:-4,gross:-3,trash:-3,garbage:-3,boring:-2,annoying:-2,cringe:-3,cringey:-3,disappointed:-3,disappointing:-3,disappointment:-3,sucks:-3,suck:-3,sucked:-3,lame:-2,weak:-2,mid:-2,overrated:-2,flop:-3,flopped:-3,disrespect:-3,rude:-2,nasty:-2,fake:-2,scam:-3,creepy:-2,sad:-2,angry:-2,upset:-2,wrong:-2,fail:-3,failed:-3,failure:-3,worse:-3,poor:-2,cheap:-2,toxic:-3,broken:-2};
+const NEGATORS = new Set(["not","no","never","none","cant","cannot","dont","doesnt","didnt","isnt","arent","wasnt","wont","aint","hardly","barely","without","nor","neither"]);
+const BOOST = new Set(["so","very","really","super","absolutely","totally","completely","insanely","ridiculously","extremely","such","mad","hella","damn","freaking","fucking"]);
+const EMOJI_RE = /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2300}-\u{23FF}\u{2B00}-\u{2BFF}]/u;
+const baseEmoji = ch => ch.replace(/[\uFE0F\u200D\u{1F3FB}-\u{1F3FF}]/gu,'');
+
+function score(text){
+  if(text==null) return {raw:0,positivity:50,hasText:false};
+  const original = String(text);
+  let raw=0; const counts={};
+  for(const ch of Array.from(original.normalize('NFC'))){
+    const b = baseEmoji(ch);
+    if(EMOJI[b]!==undefined){ counts[b]=(counts[b]||0)+1; raw += EMOJI[b]/Math.sqrt(counts[b]); }
+  }
+  const cleaned = original.toLowerCase().replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}]/gu,' ');
+  const tokens = cleaned.match(/[a-z']+|!+/g) || [];
+  const words = tokens.filter(t=>/[a-z]/.test(t));
+  const hasText = words.length>0;
+  const exclaim = (original.match(/!/g)||[]).length;
+  for(let i=0;i<tokens.length;i++){
+    let tk = tokens[i].replace(/'/g,'');
+    if(!/[a-z]/.test(tk)) continue;
+    const elong = /(.)\1\1/.test(tk);
+    let norm = tk.replace(/(.)\1{2,}/g,'$1$1');
+    let val = POS[norm]!==undefined?POS[norm]:(NEG[norm]!==undefined?NEG[norm]:undefined);
+    if(val===undefined){ const single=tk.replace(/(.)\1+/g,'$1'); val = POS[single]!==undefined?POS[single]:(NEG[single]!==undefined?NEG[single]:undefined); norm=single; }
+    if(val===undefined) continue;
+    let mult=1;
+    for(let j=i-1;j>=Math.max(0,i-2);j--){ if(NEGATORS.has(tokens[j].replace(/'/g,''))){ mult*=-0.6; break; } }
+    if(i>0 && BOOST.has(tokens[i-1].replace(/'/g,''))) mult*=1.4;
+    if(elong) mult*=1.3;
+    raw += val*mult;
+  }
+  const letters=(original.match(/[A-Za-z]/g)||[]).length, caps=(original.match(/[A-Z]/g)||[]).length;
+  if(letters>=3 && caps/letters>0.7) raw*=1.15;
+  if(exclaim>0) raw*=(1+Math.min(exclaim,3)*0.06);
+  const positivity = Math.round(100/(1+Math.exp(-raw/3.2)));
+  return {raw:+raw.toFixed(2),positivity,hasText};
+}
+
+/* =================== MODERATION (inappropriate + spam) =================== */
+const LEET={'0':'o','1':'i','3':'e','4':'a','5':'s','7':'t','@':'a','$':'s','8':'b'};
+function squash(s){ return String(s).toLowerCase().replace(/[0134578@$]/g,c=>LEET[c]||c).replace(/[^a-z]/g,'').replace(/(.)\1+/g,'$1'); }
+const M_SLURS=['nigg','niger','fagg','retard','tranny','spic','chink','kike','coon','wetback'];
+const M_SEXVIOL=['rape','raping','molest','pedo','childporn','bestial'];
+const M_SEXUAL=['anal','pussy','puzzy','dick','cock','cum','blowjob','handjob','masturb','porn','horny','azzhole','asshole','jerkoff','deepthroat'];
+const M_MARKERS=['baphomet','sellyosoul','sellyoursoul','sellingyosoul','fucktodeath','fuktodeath']; // distinctive copypasta
+const M_PROMO=['dmme','followme','checkmypage','freefollowers','clicklink','clickthelink','promocode','cashapp','onlyfans','telegram','whatsapp','investnow','bitcoin','cryptoinvest','earnmoney','workfromhome','followforfollow'];
+function moderate(text, dupCount){
+  const reasons=[]; const sq=squash(text); const orig=String(text);
+  if(M_SLURS.some(w=>sq.includes(w))) reasons.push('slur');
+  if(M_SEXVIOL.some(w=>sq.includes(w))) reasons.push('sexual-violence');
+  if(M_SEXUAL.filter(w=>sq.includes(w)).length>=2) reasons.push('explicit');
+  const bad=reasons.length>0;
+  const sp=[];
+  if(M_MARKERS.some(w=>sq.includes(w))) sp.push('copypasta');
+  if(M_PROMO.some(w=>sq.includes(w))) sp.push('promo');
+  if(/https?:\/\/|www\.|\.com\b|t\.me\//i.test(orig)) sp.push('link');
+  if(/(.{1,8})\1{14,}/.test(orig.replace(/\s/g,''))) sp.push('repetitive');
+  const words=orig.toLowerCase().match(/[a-z']{2,}/g)||[];
+  if(words.length>45){const u=new Set(words).size; if(u/words.length<0.45) sp.push('low-diversity');}
+  if(dupCount>=4 && orig.trim().length>15) sp.push('duplicate');
+  return {bad, spam:sp.length>0, reasons:[...reasons,...sp]};
+}
+
+/* =================== APP STATE =================== */
+let RAW=[], COLS=[], TEXTCOL=null, USERCOL=null, URLCOL=null, TIMECOL=null;
+let SCORED=[], POSTMAP={}, POSTMETA={}, POSTLABELS={}, VISIBLE=0, PAGE=150;
+// guarded persistence: works on a hosted page (GitHub Pages); no-ops safely in the in-app preview
+const store={
+  key:'igca_post_labels',
+  get(){ try{ return JSON.parse(localStorage.getItem(this.key)||'{}'); }catch(e){ return {}; } },
+  set(o){ try{ localStorage.setItem(this.key, JSON.stringify(o)); }catch(e){} }
+};
+function effectiveLabel(u){ const c=(POSTLABELS[u]||'').trim(); return c || (POSTMETA[u]?POSTMETA[u].label:'Untitled'); }
+const POS_THRESHOLD=60;
+const STOP=new Set("the you to and in this is that it my for so of your on can do with have are get they me but no what be not just was she he her his all up at as if or out im an we us our their them then than too very really much many more most some any one two also like gonna wanna lol ur dont cant thats theres youre ive id how when where who why which here there now then off over down has had who'll let make made take going know see say said well good great love nice yeah yes okay ok thank thanks please".split(" "));
+
+const $ = s=>document.querySelector(s);
+const esc = s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+/* ---- file handling ---- */
+const drop=$('#drop'), fileInput=$('#file');
+drop.addEventListener('click',()=>fileInput.click());
+drop.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();fileInput.click();}});
+['dragover','dragenter'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('hot');}));
+['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('hot');}));
+drop.addEventListener('drop',e=>{const f=e.dataTransfer.files[0]; if(f) handleFile(f);});
+fileInput.addEventListener('change',e=>{const f=e.target.files[0]; if(f) handleFile(f);});
+$('#newBtn').addEventListener('click',()=>{location.reload();});
+
+function handleFile(f){
+  $('#err').textContent='';
+  if(!/\.csv$/i.test(f.name) && f.type!=='text/csv'){ $('#err').textContent='That doesn\u2019t look like a CSV. Try a .csv export.'; return; }
+  Papa.parse(f,{header:true,skipEmptyLines:true,dynamicTyping:false,
+    complete:res=>{
+      const rows=(res.data||[]).filter(r=>r&&Object.keys(r).length);
+      if(!rows.length){ $('#err').textContent='No rows found in that file.'; return; }
+      RAW=rows; COLS=res.meta.fields||Object.keys(rows[0]);
+      detectColumns();
+      if(!TEXTCOL){ $('#err').textContent='Couldn\u2019t find a text column. Open it and pick one manually.'; }
+      buildUI();
+    },
+    error:err=>{ $('#err').textContent='Parse error: '+err.message; }
+  });
+}
+
+function detectColumns(){
+  const lc = COLS.map(c=>({c,l:c.toLowerCase()}));
+  const find = pats => { for(const p of pats){ const m=lc.find(x=>x.l===p)||lc.find(x=>x.l.includes(p)); if(m) return m.c; } return null; };
+  TEXTCOL = find(['text','comment','body','message','content','review','caption','description']);
+  if(!TEXTCOL){ // fallback: column with longest average string
+    let best=null,bestLen=0;
+    COLS.forEach(c=>{
+      let tot=0,n=0; for(let i=0;i<Math.min(RAW.length,200);i++){const v=RAW[i][c]; if(typeof v==='string'){tot+=v.length;n++;}}
+      const avg=n?tot/n:0; if(avg>bestLen){bestLen=avg;best=c;}
+    });
+    TEXTCOL=best;
+  }
+  USERCOL = find(['ownerusername','username','author','user','name','handle']);
+  URLCOL  = find(['posturl','url','permalink','link','post']);
+  TIMECOL = find(['timestamp','time','date','created']);
+}
+
+/* ---- scoring + render ---- */
+function rescore(){
+  // duplicate map across dataset (normalized first 80 chars)
+  const dup={};
+  RAW.forEach(r=>{ const t=r[TEXTCOL]; if(t==null) return; const k=String(t).trim().toLowerCase().slice(0,80); if(String(t).trim().length>15) dup[k]=(dup[k]||0)+1; });
+  SCORED = RAW.map((r,i)=>{
+    const t = r[TEXTCOL];
+    const s = score(t);
+    const txt = t==null?'':String(t);
+    const k = txt.trim().toLowerCase().slice(0,80);
+    const m = moderate(txt, dup[k]||0);
+    return {i, text:txt, user:USERCOL?r[USERCOL]:null, url:URLCOL?r[URLCOL]:null, time:TIMECOL?r[TIMECOL]:null, ...s,
+            bad:m.bad, spam:m.spam, flagged:m.bad||m.spam, flagReasons:m.reasons};
+  }).filter(d=>d.text.trim().length);
+  // build post labels
+  POSTMAP={}; let pn=0;
+  if(URLCOL){ SCORED.forEach(d=>{ if(d.url && !(d.url in POSTMAP)) POSTMAP[d.url]='Post '+(++pn); }); }
+  buildPostMeta();
+}
+
+function cap(w){ return w.charAt(0).toUpperCase()+w.slice(1); }
+function buildPostMeta(){
+  POSTMETA={};
+  if(!URLCOL) return;
+  const byPost={}, dfreq={};
+  Object.keys(POSTMAP).forEach(u=>byPost[u]=Object.create(null));
+  // word counts per post from CLEAN comments only
+  SCORED.forEach(d=>{
+    if(d.flagged || !d.url || !(d.url in byPost)) return;
+    (d.text.toLowerCase().match(/[a-z']{3,}/g)||[]).forEach(raw=>{
+      const w=raw.replace(/'/g,'');
+      if(w.length<3 || STOP.has(w)) return;
+      byPost[d.url][w]=(byPost[d.url][w]||0)+1;
+    });
+  });
+  Object.keys(byPost).forEach(u=>{ for(const w in byPost[u]) dfreq[w]=(dfreq[w]||0)+1; });
+  const Np=Object.keys(byPost).length||1;
+  Object.keys(POSTMAP).forEach(u=>{
+    const c=byPost[u]||{}; let tot=0; for(const w in c) tot+=c[w]; tot=tot||1;
+    const scored=[];
+    for(const w in c){ if(c[w]<3) continue; scored.push([(c[w]/tot)*Math.log((Np+1)/dfreq[w]), w]); }
+    scored.sort((a,b)=>b[0]-a[0]);
+    const words=scored.slice(0,3).map(x=>x[1]);
+    const idx=+(POSTMAP[u].match(/\d+/)[0]);
+    const n=SCORED.filter(d=>d.url===u).length;
+    POSTMETA[u]={idx, label: words.length?words.map(cap).join(', '):'Untitled', n};
+  });
+  // apply previously-saved labels for any matching post URLs
+  const saved=store.get();
+  Object.keys(POSTMAP).forEach(u=>{ if(saved[u]!=null && saved[u]!=='') POSTLABELS[u]=saved[u]; });
+}
+
+function postLabel(url){
+  if(!url) return null;
+  const m=POSTMETA[url];
+  if(m) return 'Post '+m.idx+' · '+effectiveLabel(url);
+  return POSTMAP[url]||null;
+}
+function shortUser(u){ return u?('@'+String(u).replace(/^@/,'')):'anon'; }
+function timeNice(t){ if(!t) return null; const d=new Date(t); return isNaN(d)?null:d.toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'}); }
+
+function buildUI(){
+  $('#empty').classList.add('hidden');
+  $('#loaded').classList.remove('hidden');
+  $('#topActions').hidden=false;
+  rescore(); fillPostFilter(); renderAll();
+  // wire controls
+  $('#q').oninput=()=>{PAGE=150;renderAll();};
+  $('#sortSel').onchange=()=>{PAGE=150;renderAll();};
+  $('#postSel').onchange=()=>{PAGE=150;renderAll();};
+  $('#textOnly').onchange=()=>{PAGE=150;renderAll();};
+  $('#showFlagged').onchange=()=>{PAGE=150;renderAll();};
+  $('#moreBtn').onclick=()=>{PAGE+=150;renderAll();};
+  $('#exportBtn').onclick=exportPositives;
+  const ib=$('#infoBtn'), ip=$('#infoPanel');
+  ib.onclick=()=>{ const open=ip.classList.toggle('hidden')===false; ib.setAttribute('aria-expanded',open); ib.textContent=(open?'ⓘ Hide':'ⓘ How sorting & filtering works'); };
+  // ---- post labeling ----
+  $('#labelBtn').onclick=()=>{ const p=$('#postsPanel'); const open=p.classList.toggle('hidden')===false; if(open){ renderPostsPanel(); p.scrollIntoView({behavior:'smooth',block:'nearest'}); } };
+  $('#ppDone').onclick=()=>{ $('#postsPanel').classList.add('hidden'); };
+  $('#saveLabels').onclick=saveLabels;
+  $('#loadLabels').onclick=()=>$('#labelsFile').click();
+  $('#labelsFile').addEventListener('change',e=>{ const f=e.target.files[0]; if(f) loadLabels(f); e.target.value=''; });
+}
+
+function renderPostsPanel(){
+  const list=$('#ppList');
+  list.innerHTML=Object.keys(POSTMAP).map(u=>{
+    const m=POSTMETA[u]||{idx:'',n:0};
+    const custom=(POSTLABELS[u]||'').trim();
+    const val=custom||m.label;
+    return `<div class="pp-row">
+      <div class="pp-idx">${m.idx}</div>
+      <input type="text" data-url="${esc(u)}" value="${esc(val)}" class="${custom?'':'suggested'}" placeholder="What is this post about?" />
+      <span class="pp-n">${m.n} comments</span>
+      <a class="pp-open" href="${esc(u)}" target="_blank" rel="noopener">open ↗</a>
+    </div>`;
+  }).join('');
+  list.querySelectorAll('input').forEach(inp=>{
+    inp.addEventListener('input',()=>{
+      const u=inp.dataset.url; const v=inp.value;
+      if(v.trim()) POSTLABELS[u]=v; else delete POSTLABELS[u];
+      inp.classList.toggle('suggested', !v.trim());
+      persistLabels(); fillPostFilter(); renderHero(); renderStream();
+    });
+  });
+}
+
+function persistLabels(){
+  const saved=store.get();
+  Object.keys(POSTMAP).forEach(u=>{ const c=(POSTLABELS[u]||'').trim(); if(c) saved[u]=c; else delete saved[u]; });
+  store.set(saved);
+}
+
+function saveLabels(){
+  const rows=Object.keys(POSTMAP).map(u=>({post:POSTMETA[u]?POSTMETA[u].idx:'', postUrl:u, topic:effectiveLabel(u)}));
+  const csv=Papa.unparse(rows);
+  const blob=new Blob([csv],{type:'text/csv;charset=utf-8;'});
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='post-labels.csv'; a.click(); URL.revokeObjectURL(a.href);
+  showToastMsg('Saved '+rows.length+' labels');
+}
+
+function loadLabels(f){
+  Papa.parse(f,{header:true,skipEmptyLines:true,complete:res=>{
+    const rows=res.data||[]; const fields=(res.meta.fields||[]).map(x=>x.toLowerCase());
+    const urlKey=(res.meta.fields||[])[fields.indexOf('posturl')] || (res.meta.fields||[])[fields.findIndex(f=>f.includes('url'))];
+    const topKey=(res.meta.fields||[])[fields.indexOf('topic')] || (res.meta.fields||[])[fields.findIndex(f=>f.includes('caption')||f.includes('topic')||f.includes('label')||f.includes('title'))];
+    if(!urlKey || !topKey){ showToastMsg('Need postUrl + topic columns'); return; }
+    let applied=0;
+    rows.forEach(r=>{ const u=r[urlKey], t=(r[topKey]||'').trim(); if(u && t && (u in POSTMAP)){ POSTLABELS[u]=t; applied++; } });
+    persistLabels(); fillPostFilter(); renderPostsPanel(); renderHero(); renderStream();
+    showToastMsg(applied?('Applied '+applied+' labels'):'No matching posts');
+  }});
+}
+
+function fillPostFilter(){
+  const sel=$('#postSel'); const cur=sel.value; sel.innerHTML='';
+  const all=document.createElement('option'); all.value=''; all.textContent='All posts'; sel.appendChild(all);
+  if(URLCOL){
+    Object.keys(POSTMAP).forEach(u=>{
+      const m=POSTMETA[u]||{idx:'',n:0};
+      const o=document.createElement('option'); o.value=u; o.textContent=`${m.idx}. ${effectiveLabel(u)}  (${m.n})`; sel.appendChild(o);
+    });
+    sel.value=cur; // preserve selection across relabels
+  } else { sel.disabled=true; sel.parentElement.style.opacity=.5; }
+}
+
+function currentFiltered(){
+  const q=$('#q').value.trim().toLowerCase();
+  const post=$('#postSel').value;
+  const txtOnly=$('#textOnly').checked;
+  const showFlagged=$('#showFlagged').checked;
+  const sort=$('#sortSel').value;
+  let list;
+  if(showFlagged){
+    list=SCORED.filter(d=>d.flagged);           // audit view: only the removed ones
+  } else {
+    list=SCORED.filter(d=>!d.flagged && d.positivity>=POS_THRESHOLD);
+  }
+  if(post) list=list.filter(d=>d.url===post);
+  if(txtOnly && !showFlagged) list=list.filter(d=>d.hasText && d.text.replace(/[^\p{L}\p{N}]/gu,'').length>=12);
+  if(q) list=list.filter(d=>d.text.toLowerCase().includes(q));
+  if(showFlagged){ list.sort((a,b)=>(b.bad-a.bad)||(b.text.length-a.text.length)); }
+  else if(sort==='new') list.sort((a,b)=>new Date(b.time||0)-new Date(a.time||0));
+  else list.sort((a,b)=>b.positivity-a.positivity||b.raw-a.raw);
+  return list;
+}
+
+function renderAll(){
+  renderStrip(); renderHero(); renderStream(); renderFoot();
+}
+
+function renderStrip(){
+  const clean=SCORED.filter(d=>!d.flagged);
+  const total=clean.length;
+  const pos=clean.filter(d=>d.positivity>=60).length;
+  const avg=Math.round(clean.reduce((a,b)=>a+b.positivity,0)/(total||1));
+  const flagged=SCORED.filter(d=>d.flagged).length;
+  $('#strip').innerHTML=`
+    <div class="stat"><div class="k">${total.toLocaleString()}</div><div class="l">Clean comments</div></div>
+    <div class="stat"><div class="k em">${pos.toLocaleString()}</div><div class="l">Positive · ${Math.round(pos/(total||1)*100)}%</div></div>
+    <div class="stat"><div class="k go">${avg}</div><div class="l">Avg positivity</div></div>
+    <div class="stat"><div class="k" style="color:var(--bad)">${flagged.toLocaleString()}</div><div class="l">Filtered out</div></div>`;
+}
+
+function renderHero(){
+  const clean=SCORED.filter(d=>!d.flagged).sort((a,b)=>b.positivity-a.positivity||b.raw-a.raw);
+  const top=clean.filter(d=>d.hasText)[0]||clean[0];
+  const hero=$('#hero');
+  if(!top){ hero.classList.add('hidden'); return; }
+  hero.classList.remove('hidden');
+  const meta=[shortUser(top.user), postLabel(top.url), timeNice(top.time)].filter(Boolean);
+  hero.innerHTML=`
+    <div class="score">${top.positivity}</div>
+    <div class="ey"><span class="spark" style="width:14px;height:14px"></span> Loudest love</div>
+    <p class="quote">${esc(top.text)}</p>
+    <div class="meta">${meta.map((m,i)=>i===0?`<b>${esc(m)}</b>`:esc(m)).join(' <span style="opacity:.4">·</span> ')}</div>`;
+}
+
+function renderStream(){
+  const list=currentFiltered();
+  const auditing=$('#showFlagged').checked;
+  const slice=list.slice(0,PAGE);
+  const stream=$('#stream');
+  stream.innerHTML = slice.map(d=>{
+    const meta=[shortUser(d.user), postLabel(d.url), timeNice(d.time)].filter(Boolean);
+    const fill=Math.max(6,d.positivity);
+    const reasonTags = d.flagged ? d.flagReasons.map(r=>`<span class="rtag">${esc(r)}</span>`).join('') : '';
+    return `<div class="card${d.flagged?' flag':''}" tabindex="0" data-i="${d.i}">
+      <div class="gauge">
+        <div class="n" style="color:${d.positivity>=80?'var(--gold)':d.positivity>=65?'var(--ember-2)':'var(--ink)'}">${d.positivity}</div>
+        <div class="bar"><i style="height:${fill}%"></i></div>
+      </div>
+      <div class="body">
+        <div class="txt">${esc(d.text)}</div>
+        <div class="mc">
+          ${meta.map((m,i)=>`${i>0?'<span class="dot">·</span>':''}<span class="${i===0?'u':''}">${esc(m)}</span>`).join('')}
+          ${d.flagged ? reasonTags : (d.hasText?'':'<span class="tag">emoji</span>')}
+          <span class="copyhint" style="margin-left:auto">click to copy</span>
+        </div>
+      </div>
+    </div>`;
+  }).join('');
+  // copy on click
+  stream.querySelectorAll('.card').forEach(el=>{
+    const i=+el.dataset.i; const d=SCORED.find(x=>x.i===i);
+    const copy=()=>{ navigator.clipboard?.writeText(d.text).then(showToast).catch(()=>{}); };
+    el.addEventListener('click',copy);
+    el.addEventListener('keydown',e=>{if(e.key==='Enter'){copy();}});
+  });
+  $('#count').textContent = auditing
+    ? `${list.length.toLocaleString()} flagged comment${list.length===1?'':'s'} — excluded from results`
+    : `${list.length.toLocaleString()} positive comment${list.length===1?'':'s'} above the threshold`;
+  $('#moreBtn').classList.toggle('hidden', list.length<=PAGE);
+}
+
+function renderFoot(){
+  $('#foot').innerHTML=`This is a fast rule-based screen and scorer, not a trained model \u2014 excellent for triage and ranking, but skim the top picks before quoting them publicly. Use <b>ⓘ How sorting &amp; filtering works</b> above for the full breakdown, and <b>Show flagged</b> to audit what was removed.`;
+}
+
+function showToast(){ const t=$('#toast'); t.classList.add('show'); clearTimeout(showToast._t); showToast._t=setTimeout(()=>t.classList.remove('show'),1300); }
+
+function exportPositives(){
+  const list=currentFiltered();
+  if(!list.length){ showToastMsg('Nothing to export'); return; }
+  const rows=list.map(d=>({positivity:d.positivity, signal:d.raw, comment:d.text, user:d.user||'', post:postLabel(d.url)||'', timestamp:d.time||''}));
+  const csv=Papa.unparse(rows);
+  const blob=new Blob([csv],{type:'text/csv;charset=utf-8;'});
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
+  a.download='positive-comments.csv'; a.click(); URL.revokeObjectURL(a.href);
+  showToastMsg('Exported '+list.length+' comments');
+}
+function showToastMsg(m){ const t=$('#toast'); t.textContent=m; t.classList.add('show'); clearTimeout(showToast._t); showToast._t=setTimeout(()=>{t.classList.remove('show');t.textContent='Copied';},1500); }
+</script>
+</body>
+</html>
